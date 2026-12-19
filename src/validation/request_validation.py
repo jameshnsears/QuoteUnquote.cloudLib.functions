@@ -1,11 +1,12 @@
 import hashlib
+from typing import ClassVar
 
 from flask import jsonify
-from jsonschema import validate, ValidationError
+from jsonschema import ValidationError, validate
 
 
 class RequestValidation:
-    _JSONSCHEMA_REQUEST_RETRIEVE = {
+    _JSONSCHEMA_REQUEST_RETRIEVE: ClassVar[dict] = {
         "type": "object",
         "properties": {
             "code": {
@@ -26,41 +27,44 @@ class RequestValidation:
     RESPONSE_REASON_NO_JSON = 'no JSON'
     RESPONSE_REASON_NO_JSON_FOR_CODE = 'no JSON for code'
 
-    def _check_code(self, request):
-        if not request.is_json:
-            return self.report_error_with_request(self.RESPONSE_REASON_NO_JSON)
+    def check_code(self, payload):
+        if payload == {}:
+            return self.RESPONSE_REASON_EMPTY_JSON
 
-        if request.json == {}:
-            return self.report_error_with_request(self.RESPONSE_REASON_EMPTY_JSON)
+        code = payload.get('code')
+        if code is None:
+            return self.RESPONSE_REASON_NO_CODE
 
-        if request.json.get('code', None) is None:
-            return self.report_error_with_request(self.RESPONSE_REASON_NO_CODE)
+        if not isinstance(code, str) or len(code) != 10:
+            return self.RESPONSE_REASON_LENGTH_CODE
 
-        if len(request.json.get('code')) != 10:
-            return self.report_error_with_request(self.RESPONSE_REASON_LENGTH_CODE)
-
-        if not self._crc_check(request.json.get('code')):
-            return self.report_error_with_request(self.RESPONSE_REASON_CRC_FAIL)
+        if not self._crc_check(code):
+            return self.RESPONSE_REASON_CRC_FAIL
 
         return None
 
     @staticmethod
     def _crc_check(code):
-        if code[8:] != hashlib.md5(code[:8].encode('utf-8')).hexdigest()[:2]:
-            return False
-        return True
+        return code[8:] == hashlib.md5(code[:8].encode('utf-8')).hexdigest()[:2]
 
     @staticmethod
     def check_against_jsonschema(json, schema):
         validate(instance=json, schema=schema)
 
     def check_request_receive(self, request):
-        try:
-            self.check_against_jsonschema(request.json, self._JSONSCHEMA_REQUEST_RETRIEVE)
-        except ValidationError as e:
-            return self.report_error_with_request(e.message)
+        payload = request.get_json(silent=True)
+        if payload is None:
+            return self.RESPONSE_REASON_NO_JSON
 
-        return self._check_code(request)
+        try:
+            self.check_against_jsonschema(payload, self._JSONSCHEMA_REQUEST_RETRIEVE)
+        except ValidationError as e:
+            return e.message
+
+        if not self._crc_check(payload.get('code')):
+            return self.RESPONSE_REASON_CRC_FAIL
+
+        return None
 
     def report_error_with_request(self, reason):
         return jsonify({'error': self.RESPONSE_ERROR_JSON_NOT_VALID, 'reason': reason}), 400

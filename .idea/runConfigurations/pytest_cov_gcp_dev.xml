@@ -1,6 +1,7 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="pytest-cov gcp dev" type="PythonConfigurationType" factoryName="Python">
+  <configuration default="false" name="pytest-cov gcp dev" type="PythonConfigurationType" factoryName="Python" folderName="dev">
     <module name="QuoteUnquote.cloudLib.functions" />
+    <option name="ENV_FILES" value="" />
     <option name="INTERPRETER_OPTIONS" value="" />
     <option name="PARENT_ENVS" value="true" />
     <envs>
@@ -8,10 +9,13 @@
       <env name="GOOGLE_APPLICATION_CREDENTIALS" value="config/dev-service-account.json" />
     </envs>
     <option name="SDK_HOME" value="" />
+    <option name="SDK_NAME" value="~/GIT_REPOS/QuoteUnquote/QuoteUnquote.cloudLib.functions/.venv" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
     <option name="IS_MODULE_SDK" value="true" />
     <option name="ADD_CONTENT_ROOTS" value="true" />
     <option name="ADD_SOURCE_ROOTS" value="true" />
+    <option name="RUN_TOOL" value="" />
+    <option name="RUN_AS_SCRIPT" value="false" />
     <option name="SCRIPT_NAME" value="pytest" />
     <option name="PARAMETERS" value="--cov-report term-missing --cov=. test/" />
     <option name="SHOW_COMMAND_LINE" value="false" />

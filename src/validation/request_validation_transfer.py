@@ -1,10 +1,12 @@
+from typing import ClassVar
+
 from jsonschema import ValidationError
 
 from validation.request_validation import RequestValidation
 
 
 class RequestValidationTransfer(RequestValidation):
-    JSONSCHEMA_REQUEST_TRANSFER_BACKUP = {
+    JSONSCHEMA_REQUEST_TRANSFER_BACKUP: ClassVar[dict] = {
         "type": "object",
         "properties": {
             "code": {"type": "string", "minLength": 10, "maxLength": 10},
@@ -161,13 +163,17 @@ class RequestValidationTransfer(RequestValidation):
     }
 
     def check_request_transfer_backup(self, request):
-        invalid_code_response = self._check_code(request)
-        if invalid_code_response is not None:
-            return self.report_error_with_request(invalid_code_response)
+        payload = request.get_json(silent=True)
+        if payload is None or not isinstance(payload, dict):
+            return self.RESPONSE_REASON_NO_JSON
+
+        invalid_reason = self.check_code(payload)
+        if invalid_reason is not None:
+            return invalid_reason
 
         try:
-            self.check_against_jsonschema(request.json, self.JSONSCHEMA_REQUEST_TRANSFER_BACKUP)
+            self.check_against_jsonschema(payload, self.JSONSCHEMA_REQUEST_TRANSFER_BACKUP)
         except ValidationError as e:
-            return self.report_error_with_request(e.message)
+            return e.message
 
         return None

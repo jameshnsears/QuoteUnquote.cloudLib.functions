@@ -1,131 +1,64 @@
+from unittest.mock import Mock
+
+from cloud.gcp import gcp_firestore
+from cloud.gcp.unable_to_send_exception import UnableToSendException
+from transfer.payloads import make_transfer_request
 from validation.request_validation_transfer import RequestValidationTransfer
 
-json_request = {
-    "code": "200000005e",
-    "settings": [
-        {
-            "quotations": {
-                "CONTENT_ADD_TO_PREVIOUS_ALL": True,
-                "CONTENT_ALL": True,
-                "CONTENT_AUTHOR": False,
-                "CONTENT_AUTHOR_NAME": "",
-                "CONTENT_FAVOURITES": False,
-                "CONTENT_SEARCH": False,
-                "CONTENT_SEARCH_COUNT": 0,
-                "CONTENT_SEARCH_TEXT": ""
-            },
-            "appearance": {
-                "APPEARANCE_TRANSPARENCY": 0,
-                "APPEARANCE_COLOUR": "",
-                "APPEARANCE_TEXT_FAMILY": "",
-                "APPEARANCE_TEXT_STYLE": "",
-                "APPEARANCE_TEXT_SIZE": 0,
-                "APPEARANCE_TEXT_COLOUR": "",
-                "APPEARANCE_TOOLBAR_COLOUR": "",
-                "APPEARANCE_TOOLBAR_FIRST": False,
-                "APPEARANCE_TOOLBAR_PREVIOUS": True,
-                "APPEARANCE_TOOLBAR_FAVOURITE": True,
-                "APPEARANCE_TOOLBAR_SHARE": True,
-                "APPEARANCE_TOOLBAR_RANDOM": True,
-                "APPEARANCE_TOOLBAR_SEQUENTIAL": False
-            },
-            "schedule": {
-                "EVENT_NEXT_RANDOM": False,
-                "EVENT_NEXT_SEQUENTIAL": True,
-                "EVENT_DISPLAY_WIDGET": False,
-                "EVENT_DISPLAY_WIDGET_AND_NOTIFICATION": True,
-                "EVENT_DAILY": False,
-                "EVENT_DEVICE_UNLOCK": False,
-                "EVENT_DAILY_MINUTE": 0,
-                "EVENT_DAILY_HOUR": 0
-            },
-            "widget_id": 12
-        },
-        {
-            "quotations": {
-                "CONTENT_ADD_TO_PREVIOUS_ALL": True,
-                "CONTENT_ALL": True,
-                "CONTENT_AUTHOR": False,
-                "CONTENT_AUTHOR_NAME": "",
-                "CONTENT_FAVOURITES": False,
-                "CONTENT_SEARCH": False,
-                "CONTENT_SEARCH_COUNT": 0,
-                "CONTENT_SEARCH_TEXT": ""
-            },
-            "appearance": {
-                "APPEARANCE_TRANSPARENCY": 0,
-                "APPEARANCE_COLOUR": "",
-                "APPEARANCE_TEXT_FAMILY": "",
-                "APPEARANCE_TEXT_STYLE": "",
-                "APPEARANCE_TEXT_SIZE": 0,
-                "APPEARANCE_TEXT_COLOUR": "",
-                "APPEARANCE_TOOLBAR_COLOUR": "",
-                "APPEARANCE_TOOLBAR_FIRST": False,
-                "APPEARANCE_TOOLBAR_PREVIOUS": True,
-                "APPEARANCE_TOOLBAR_FAVOURITE": True,
-                "APPEARANCE_TOOLBAR_SHARE": True,
-                "APPEARANCE_TOOLBAR_RANDOM": True,
-                "APPEARANCE_TOOLBAR_SEQUENTIAL": False
-            },
-            "schedule": {
-                "EVENT_NEXT_RANDOM": False,
-                "EVENT_NEXT_SEQUENTIAL": True,
-                "EVENT_DISPLAY_WIDGET": False,
-                "EVENT_DISPLAY_WIDGET_AND_NOTIFICATION": True,
-                "EVENT_DAILY": False,
-                "EVENT_DEVICE_UNLOCK": False,
-                "EVENT_DAILY_MINUTE": 0,
-                "EVENT_DAILY_HOUR": 0
-            },
-            "widget_id": 13
-        },
-    ],
-    "current": [
-        {
-            "digest": "bb4685f4",
-            "widget_id": 12
-        },
-        {
-            "digest": "1a2dbc82",
-            "widget_id": 13
-        }
-    ],
-    "previous": [
-        {
-            "content_type": 1,
-            "digest": "1624c314",
-            "navigation": 1,
-            "widget_id": 12
-        },
-        {
-            "content_type": 1,
-            "digest": "1624c314",
-            "navigation": 2,
-            "widget_id": 13
-        },
-    ],
-    "favourite": [
-        {
-            "digest": "bb4685f4",
-            "navigation": 1
-        },
-        {
-            "digest": "1a2dbc82",
-            "navigation": 2
-        }
-    ],
-}
 
+def test_valid_backup_request(client, monkeypatch):
+    save_transfer = Mock()
+    monkeypatch.setattr(gcp_firestore, 'save_transfer', save_transfer)
+    json_request = make_transfer_request()
 
-def test_valid_backup_request(client):
     response = client.post('/transfer_backup', json=json_request)
+
     assert not response.is_json
     assert response.status_code == 200
+    save_transfer.assert_called_once_with(json_request["code"], json_request)
 
 
-def test_valid_restore_request(client):
+def test_invalid_code_backup_request(client, monkeypatch):
+    save_transfer = Mock()
+    monkeypatch.setattr(gcp_firestore, 'save_transfer', save_transfer)
+
+    response = client.post('/transfer_backup', json=make_transfer_request(code="0123456789"))
+
+    assert response.json['error'] == RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID
+    assert response.json['reason'] == RequestValidationTransfer.RESPONSE_REASON_CRC_FAIL
+    assert response.status_code == 400
+    save_transfer.assert_not_called()
+
+
+def test_json_not_sent_backup_request(client, monkeypatch):
+    save_transfer = Mock()
+    monkeypatch.setattr(gcp_firestore, 'save_transfer', save_transfer)
+
+    response = client.post('/transfer_backup')
+
+    assert response.json['error'] == RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID
+    assert response.json['reason'] == RequestValidationTransfer.RESPONSE_REASON_NO_JSON
+    assert response.status_code == 400
+    save_transfer.assert_not_called()
+
+
+def test_unable_to_send_backup_request(client, monkeypatch):
+    monkeypatch.setattr(gcp_firestore, 'save_transfer',
+                        Mock(side_effect=UnableToSendException('firestore down')))
+
+    response = client.post('/transfer_backup', json=make_transfer_request())
+
+    assert response.json['error'] == RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID
+    assert response.json['reason'] == 'firestore down'
+    assert response.status_code == 400
+
+
+def test_valid_restore_request(client, monkeypatch):
+    json_request = make_transfer_request()
+    monkeypatch.setattr(gcp_firestore, 'get_transfer', Mock(return_value=json_request))
+
     response = client.post('/transfer_restore', json={
-        "code": "200000005e",
+        "code": json_request["code"],
     })
 
     assert response.is_json
@@ -137,11 +70,22 @@ def test_valid_restore_request(client):
     assert response.status_code == 200
 
 
-def test_valid_request_but_unknown_code(client):
+def test_valid_request_but_unknown_code(client, monkeypatch):
+    monkeypatch.setattr(gcp_firestore, 'get_transfer', Mock(return_value=None))
+
     response = client.post('/transfer_restore', json={'code': '6000000061'})
 
     assert response.is_json
     assert response.json['transfer'] == {}
     assert response.json['error'] == RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID
     assert response.json['reason'] == RequestValidationTransfer.RESPONSE_REASON_NO_JSON_FOR_CODE
+    assert response.status_code == 400
+
+
+def test_json_not_sent_restore_request(client):
+    response = client.post('/transfer_restore')
+
+    assert response.json['transfer'] == {}
+    assert response.json['error'] == RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID
+    assert response.json['reason'] == RequestValidationTransfer.RESPONSE_REASON_NO_JSON
     assert response.status_code == 400

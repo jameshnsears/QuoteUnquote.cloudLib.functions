@@ -1,16 +1,20 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="pytest gcp dev" type="tests" factoryName="py.test">
+  <configuration default="false" name="pytest gcp dev" type="tests" factoryName="py.test" folderName="tests.dev">
     <module name="QuoteUnquote.cloudLib.functions" />
+    <option name="ENV_FILES" value="" />
     <option name="INTERPRETER_OPTIONS" value="" />
     <option name="PARENT_ENVS" value="true" />
     <envs>
       <env name="GOOGLE_APPLICATION_CREDENTIALS" value="config/dev-service-account.json" />
     </envs>
     <option name="SDK_HOME" value="" />
+    <option name="SDK_NAME" value="~/GIT_REPOS/QuoteUnquote/QuoteUnquote.cloudLib.functions/.venv" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
     <option name="IS_MODULE_SDK" value="true" />
     <option name="ADD_CONTENT_ROOTS" value="true" />
     <option name="ADD_SOURCE_ROOTS" value="true" />
+    <option name="RUN_TOOL" value="" />
+    <option name="RUN_AS_SCRIPT" value="" />
     <option name="_new_keywords" value="&quot;&quot;" />
     <option name="_new_parameters" value="&quot;&quot;" />
     <option name="_new_additionalArguments" value="&quot;&quot;" />

@@ -1,12 +1,7 @@
-from endpoint import favourites, transfer
-
-
-def save(request):
-    return favourites.favourites_send(request)
-
-
-def receive(request):
-    return favourites.favourites_receive(request)
+# Cloud Functions entry points: `gcloud functions deploy <name> ...`
+# The Flask app in index.py serves the same endpoints for local development
+# and Cloud Run.
+from endpoint import transfer
 
 
 def transfer_backup(request):

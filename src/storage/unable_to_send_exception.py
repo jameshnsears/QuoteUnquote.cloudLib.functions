@@ -1,2 +1,0 @@
-class UnableToSendException(Exception):
-    pass

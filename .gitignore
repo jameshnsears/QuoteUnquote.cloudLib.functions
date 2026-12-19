@@ -8,3 +8,4 @@ local.properties
 */**/*.pyc
 /system_test_dev.sh
 /venv/
+/.venv/

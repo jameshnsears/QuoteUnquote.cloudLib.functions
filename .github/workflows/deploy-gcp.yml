@@ -3,6 +3,10 @@ name: deploy-gcp
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   static-analysis:
@@ -10,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: [ 3.12.3 ]
+        python-version: [ 3.14.4 ]
 
     steps:
       - name: Checkout Code
@@ -22,15 +26,15 @@ jobs:
         uses: actions/cache@v6
         with:
           path: $HOME/venv
-          key: requirements.txt-${{ hashFiles('src/requirements.txt') }}
+          key: requirements-${{ hashFiles('requirements-test.txt', 'src/requirements.txt') }}
 
       - name: setup venv
         run: |
           python3 -m venv $HOME/venv
           source $HOME/venv/bin/activate
           pip3 install --upgrade pip setuptools
-          pip3 install -r requirements-test.txt
-          pip3 install -r src/requirements.txt
+          pip3 install --require-hashes -r requirements-test.txt
+          pip3 install --require-hashes -r src/requirements.txt
 
       - name: flake8 + ruff
         run: |
@@ -47,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: [ 3.12.3 ]
+        python-version: [ 3.14.4 ]
 
     steps:
       - name: Checkout Code
@@ -59,15 +63,15 @@ jobs:
         uses: actions/cache@v6
         with:
           path: $HOME/venv
-          key: requirements.txt-${{ hashFiles('src/requirements.txt') }}
+          key: requirements-${{ hashFiles('requirements-test.txt', 'src/requirements.txt') }}
 
       - name: setup venv
         run: |
           python3 -m venv $HOME/venv
           source $HOME/venv/bin/activate
           pip3 install --upgrade pip setuptools
-          pip3 install -r requirements-test.txt
-          pip3 install -r src/requirements.txt
+          pip3 install --require-hashes -r requirements-test.txt
+          pip3 install --require-hashes -r src/requirements.txt
 
       - name: pytest dev
         env:
@@ -82,6 +86,10 @@ jobs:
   dev-deployment:
     name: dev-deployment
     needs: [ static-analysis, dev-unit-test ]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: deploy-gcp-development
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -100,22 +108,15 @@ jobs:
           gcloud config set project ${{ secrets.GCP_PROJECT_ID_DEVELOPMENT }}
           gcloud config set functions/region us-central1
           gcloud config list
-          gcloud functions delete save --quiet || true
-          gcloud functions deploy save --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
-          gcloud functions describe save
-          gcloud functions delete receive --quiet || true
-          gcloud functions deploy receive --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
-          gcloud functions describe receive
-          gcloud functions delete transfer_backup --quiet || true
           gcloud functions deploy transfer_backup --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
           gcloud functions describe transfer_backup
-          gcloud functions delete transfer_restore --quiet || true
           gcloud functions deploy transfer_restore --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
           gcloud functions describe transfer_restore
 
   dev-deployment-test:
     name: dev-deployment-test
     needs: [ dev-deployment ]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -123,29 +124,125 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: test dev /transfer_backup
+      - name: generate dev smoke test payload
+        id: generate_smoke_test
         run: |
-          status_code=$(curl -m 20 --retry 3 -X POST --write-out %{http_code} \
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import secrets
+          import string
+
+          alphabet = string.ascii_lowercase + string.digits
+          prefix = ''.join(secrets.choice(alphabet) for _ in range(8))
+          code = prefix + hashlib.md5(prefix.encode('utf-8')).hexdigest()[:2]
+
+          with open('test_data/transfer_backup_request.json', encoding='utf-8') as source:
+              payload = json.load(source)
+          payload['code'] = code
+
+          payload_path = os.path.join(os.environ['RUNNER_TEMP'], 'transfer_backup_smoke.json')
+          with open(payload_path, 'w', encoding='utf-8') as target:
+              json.dump(payload, target)
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'code={code}\n')
+              output.write(f'payload={payload_path}\n')
+          PY
+
+      - name: test dev /transfer_backup
+        env:
+          SMOKE_PAYLOAD: ${{ steps.generate_smoke_test.outputs.payload }}
+        run: |
+          response_file="$RUNNER_TEMP/transfer_backup_smoke_response.json"
+          status_code=$(curl -sS -m 20 --retry 3 -o "$response_file" --write-out '%{http_code}' \
+            -X POST \
             https://us-central1-${{ secrets.GCP_PROJECT_ID_DEVELOPMENT }}.cloudfunctions.net/transfer_backup \
             -H "Content-Type:application/json" \
-            --data-binary "@test_data/transfer_backup_request.json")
-          if [[ "$status_code" -ne 200 ]] ; then
-            echo 1
-          else
-            exit 0
+            --data-binary "@${SMOKE_PAYLOAD}")
+          if [[ "$status_code" -ne 200 ]]; then
+            echo "transfer_backup returned HTTP ${status_code}"
+            cat "$response_file"
+            exit 1
           fi
 
       - name: test dev /transfer_restore
+        env:
+          RESTORE_URL: https://us-central1-${{ secrets.GCP_PROJECT_ID_DEVELOPMENT }}.cloudfunctions.net/transfer_restore
+          SMOKE_CODE: ${{ steps.generate_smoke_test.outputs.code }}
+          SMOKE_PAYLOAD: ${{ steps.generate_smoke_test.outputs.payload }}
         run: |
-          sleep 10
-          response_length=$(curl -m 20 --retry 3 -X POST \
-            https://us-central1-${{ secrets.GCP_PROJECT_ID_DEVELOPMENT }}.cloudfunctions.net/transfer_restore \
-            -H "Content-Type:application/json" \
-            -d '{"code": "40000000d4"}' | wc -c)
-          echo ${response_length}
-          if [[ "${response_length}" == "2256" ]]; then
-            echo 0
-          else
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.request
+
+          with open(os.environ['SMOKE_PAYLOAD'], encoding='utf-8') as source:
+              payload = json.load(source)
+
+          request_body = json.dumps({'code': os.environ['SMOKE_CODE']}).encode('utf-8')
+          deadline = time.monotonic() + 90
+          last_response = None
+          body = ''
+
+          while time.monotonic() < deadline:
+              request = urllib.request.Request(
+                  os.environ['RESTORE_URL'],
+                  data=request_body,
+                  headers={'Content-Type': 'application/json'},
+                  method='POST',
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      status = response.status
+                      body = response.read().decode('utf-8')
+              except urllib.error.HTTPError as error:
+                  status = error.code
+                  body = error.read().decode('utf-8')
+              except urllib.error.URLError as error:
+                  last_response = (None, str(error))
+                  time.sleep(3)
+                  continue
+
+              last_response = (status, body)
+              if status == 200:
+                  break
+              time.sleep(3)
+          else:
+              raise SystemExit(f'transfer_restore did not succeed: {last_response}')
+
+          response_json = json.loads(body)
+          transfer = response_json.get('transfer', {})
+          mismatched = [
+              key for key in ('code', 'settings', 'current', 'previous', 'favourite')
+              if transfer.get(key) != payload[key]
+          ]
+          if mismatched:
+              raise SystemExit(f'transfer_restore mismatch for {mismatched}: {last_response}')
+          PY
+
+      - name: cleanup dev smoke test record
+        if: ${{ always() && steps.generate_smoke_test.outputs.code != '' }}
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS_SECRET: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_DEVELOPMENT }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID_DEVELOPMENT }}
+          SMOKE_CODE: ${{ steps.generate_smoke_test.outputs.code }}
+        run: |
+          service_account_file="$RUNNER_TEMP/smoke-service-account.json"
+          trap 'rm -f "$service_account_file"' EXIT
+          echo "$GOOGLE_APPLICATION_CREDENTIALS_SECRET" | base64 -d > "$service_account_file"
+          gcloud auth activate-service-account --key-file "$service_account_file"
+          access_token=$(gcloud auth print-access-token)
+          document_url="https://firestore.googleapis.com/v1/projects/${GCP_PROJECT_ID}/databases/(default)/documents/transfer_collection/${SMOKE_CODE}"
+          status_code=$(curl -sS -m 20 -o /dev/null --write-out '%{http_code}' \
+            -X DELETE \
+            -H "Authorization: Bearer ${access_token}" \
+            "${document_url}")
+          if [[ "$status_code" != "200" && "$status_code" != "404" ]]; then
+            echo "cleanup failed with HTTP ${status_code}"
             exit 1
           fi
 
@@ -155,6 +252,10 @@ jobs:
       url: https://console.cloud.google.com/functions
     name: prod-deployment
     needs: [ dev-deployment-test ]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: deploy-gcp-production
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -173,22 +274,15 @@ jobs:
           gcloud config set project ${{ secrets.GCP_PROJECT_ID_PRODUCTION }}
           gcloud config set functions/region us-central1
           gcloud config list
-          gcloud functions delete save --quiet || true
-          gcloud functions deploy save --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
-          gcloud functions describe save
-          gcloud functions delete receive --quiet || true
-          gcloud functions deploy receive --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
-          gcloud functions describe receive
-          gcloud functions delete transfer_backup --quiet || true
           gcloud functions deploy transfer_backup --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
           gcloud functions describe transfer_backup
-          gcloud functions delete transfer_restore --quiet || true
           gcloud functions deploy transfer_restore --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
           gcloud functions describe transfer_restore
 
-  prod-deloyment-test:
+  prod-deployment-test:
     name: prod-deployment-test
     needs: [ prod-deployment ]
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -196,39 +290,44 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: test prod /save
-        run: |
-          status_code=$(curl -m 20 --retry 3 -X POST --write-out %{http_code} \
-            https://us-central1-${{ secrets.GCP_PROJECT_ID_PRODUCTION }}.cloudfunctions.net/save \
-            -H "Content-Type:application/json" \
-            -d '{"code": "30000000e8", "digests": ["0123456a", "1234567b", "2345678c"]}')
-          if [[ "$status_code" -ne 200 ]] ; then
-            echo 1
-          else
-            exit 0
-          fi
-
-      - name: test prod /receive
-        run: |
-          sleep 10
-          digests=$(curl -m 20 --retry 3 -X POST \
-            https://us-central1-${{ secrets.GCP_PROJECT_ID_PRODUCTION }}.cloudfunctions.net/receive \
-            -H "Content-Type:application/json" \
-            -d '{"code": "30000000e8"}')
-          if [[ "${digests}" == "{\"digests\":[\"0123456a\",\"1234567b\",\"2345678c\"]}" ]]; then
-            echo 0
-          else
-            exit 1
-          fi
-
       - name: test prod /transfer_backup
         run: |
-          status_code=$(curl -m 20 --retry 3 -X POST --write-out %{http_code} \
+          response_file="$RUNNER_TEMP/prod_transfer_backup_response.json"
+          status_code=$(curl -sS -m 20 --retry 3 -o "$response_file" --write-out '%{http_code}' \
+            -X POST \
             https://us-central1-${{ secrets.GCP_PROJECT_ID_PRODUCTION }}.cloudfunctions.net/transfer_backup \
             -H "Content-Type:application/json" \
-            --data-binary "@test_data/transfer_backup_request.json")
-          if [[ "$status_code" -ne 200 ]] ; then
-            echo 1
-          else
-            exit 0
-          fi
+            -d '{"code": "40000000d4"}')
+          python3 - "$status_code" "$response_file" <<'PY'
+          import json
+          import sys
+
+          status_code = int(sys.argv[1])
+          with open(sys.argv[2], encoding='utf-8') as response_file:
+              response = json.load(response_file)
+          if status_code != 400 or response.get('error') != 'JSON not valid':
+              raise SystemExit(f'unexpected transfer_backup response: {status_code} {response}')
+          PY
+
+      - name: test prod /transfer_restore
+        run: |
+          response_file="$RUNNER_TEMP/prod_transfer_restore_response.json"
+          status_code=$(curl -sS -m 20 --retry 3 -o "$response_file" --write-out '%{http_code}' \
+            -X POST \
+            https://us-central1-${{ secrets.GCP_PROJECT_ID_PRODUCTION }}.cloudfunctions.net/transfer_restore \
+            -H "Content-Type:application/json" \
+            -d '{"code": "0123456789"}')
+          python3 - "$status_code" "$response_file" <<'PY'
+          import json
+          import sys
+
+          status_code = int(sys.argv[1])
+          with open(sys.argv[2], encoding='utf-8') as response_file:
+              response = json.load(response_file)
+          if (
+              status_code != 400
+              or response.get('error') != 'JSON not valid'
+              or response.get('reason') != 'CRC fail'
+          ):
+              raise SystemExit(f'unexpected transfer_restore response: {status_code} {response}')
+          PY

@@ -1,56 +1,49 @@
-from datetime import datetime
+import logging
+from datetime import UTC, datetime
 
-from flask import jsonify
+from google.api_core import exceptions as google_exceptions
 from google.cloud import firestore
 
-from utils import logging_facade
+from cloud.gcp.unable_to_send_exception import UnableToSendException
+
+logger = logging.getLogger(__name__)
+
+TRANSFER_COLLECTION = 'transfer_collection'
+
+_client = None
 
 
-def favourites_send(code, digests):
-    logging_facade.info("favourites_send: " + "; ".join(digests))
-    _get_collection_favourites().document(code).set(
-        {'now': _get_utc_seconds(), 'digests': digests})
+def save_transfer(code, payload):
+    logger.info("save_transfer: %s", code)
+    document = {**payload, 'now': _utc_seconds()}
+    _run(lambda: _transfer_collection().document(code).set(document))
 
 
-def favourites_retrieve(code):
-    logging_facade.info("favourites_retrieve: " + code)
-    document = _get_collection_favourites().document(code).get()
+def get_transfer(code):
+    logger.info("get_transfer: %s", code)
+    document = _run(lambda: _transfer_collection().document(code).get())
     if document.exists:
-        return jsonify({'digests': document.to_dict()['digests']})
+        return document.to_dict()
     return None
 
 
-def transfer_backup(code, json):
-    logging_facade.info("transfer_backup: " + "; ".join(json))
-
-    json['now'] = _get_utc_seconds()
-
-    _get_collection_transfer().document(code).set(json)
-
-
-def transfer_restore(code):
-    logging_facade.info("transfer_restore: " + code)
-    document = _get_collection_transfer().document(code).get()
-    if document.exists:
-        return jsonify(
-            {
-                'transfer': document.to_dict(),
-                'error': "",
-                'reason': ""
-            }
-        )
-    return None
+def _run(operation):
+    try:
+        return operation()
+    except google_exceptions.GoogleAPIError as error:
+        raise UnableToSendException(str(error)) from error
 
 
-def _get_collection_favourites():
-    db = firestore.Client()
-    return db.collection('favourites_collection')
+def _client_instance():
+    global _client
+    if _client is None:
+        _client = firestore.Client()
+    return _client
 
 
-def _get_collection_transfer():
-    db = firestore.Client()
-    return db.collection('transfer_collection')
+def _transfer_collection():
+    return _client_instance().collection(TRANSFER_COLLECTION)
 
 
-def _get_utc_seconds():
-    return (datetime.utcnow() - datetime(1970, 1, 1)).total_seconds()
+def _utc_seconds():
+    return datetime.now(UTC).timestamp()

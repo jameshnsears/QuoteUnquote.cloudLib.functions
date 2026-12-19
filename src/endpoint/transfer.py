@@ -1,19 +1,19 @@
 from flask import Response, jsonify
 
-from storage import transfer_adapter
-from storage.unable_to_send_exception import UnableToSendException
+from cloud.gcp import gcp_firestore
+from cloud.gcp.unable_to_send_exception import UnableToSendException
 from validation.request_validation_transfer import RequestValidationTransfer
 
 
 def transfer_backup(request):
     request_validation = RequestValidationTransfer()
+    invalid_reason = request_validation.check_request_transfer_backup(request)
+    if invalid_reason is not None:
+        return request_validation.report_error_with_request(invalid_reason)
 
-    invalid_request_response = request_validation.check_request_transfer_backup(request)
-    if invalid_request_response is not None:
-        return invalid_request_response
-
+    payload = request.get_json(silent=True)
     try:
-        transfer_adapter.transfer_backup(request)
+        gcp_firestore.save_transfer(payload['code'], payload)
         return Response(status=200)
     except UnableToSendException as e:
         return request_validation.report_error_with_request(e.message)
@@ -21,24 +21,30 @@ def transfer_backup(request):
 
 def transfer_restore(request):
     request_validation = RequestValidationTransfer()
+    invalid_reason = request_validation.check_request_receive(request)
+    if invalid_reason is not None:
+        return _transfer_error_response(invalid_reason)
 
-    invalid_request_response = request_validation.check_request_receive(request)
-    if invalid_request_response is not None:
+    code = request.get_json(silent=True)['code']
+    transfer = gcp_firestore.get_transfer(code)
+    if transfer is not None:
         return jsonify(
             {
-                'transfer': {},
-                'error': RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID,
-                'reason': invalid_request_response}
-        ), 400
-
-    retrieved_json = transfer_adapter.transfer_restore(request)
-    if retrieved_json is not None:
-        return retrieved_json, 200
-    else:
-        return jsonify(
-            {
-                'transfer': {},
-                'error': RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID,
-                'reason': RequestValidationTransfer.RESPONSE_REASON_NO_JSON_FOR_CODE
+                'transfer': transfer,
+                'error': "",
+                'reason': ""
             }
-        ), 400
+        ), 200
+
+    return _transfer_error_response(
+        RequestValidationTransfer.RESPONSE_REASON_NO_JSON_FOR_CODE)
+
+
+def _transfer_error_response(reason):
+    return jsonify(
+        {
+            'transfer': {},
+            'error': RequestValidationTransfer.RESPONSE_ERROR_JSON_NOT_VALID,
+            'reason': reason
+        }
+    ), 400
