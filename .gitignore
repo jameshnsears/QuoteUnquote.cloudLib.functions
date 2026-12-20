@@ -9,4 +9,3 @@ local.properties
 /system_test_dev.sh
 /venv/
 /.venv/
-/test_output/
