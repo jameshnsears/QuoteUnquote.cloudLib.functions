@@ -1,0 +1,99 @@
+name: deploy-gcp-prod
+
+on:
+  workflow_run:
+    workflows: [ "deploy-gcp-dev" ]
+    types: [ completed ]
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prod-deployment:
+    name: prod-deployment
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    environment:
+      name: gcp-production
+      url: https://console.cloud.google.com/functions
+    concurrency:
+      group: deploy-gcp-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: install into prod
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS_PRODUCTION }}
+        run: |
+          cd src
+          echo "$GOOGLE_APPLICATION_CREDENTIALS" | base64 -d > service-account.json
+          gcloud config list
+          gcloud auth activate-service-account --key-file service-account.json
+          gcloud config set project ${{ secrets.GCP_PROJECT_ID_PRODUCTION }}
+          gcloud config set functions/region us-central1
+          gcloud config list
+          gcloud functions deploy transfer_backup --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
+          gcloud functions describe transfer_backup
+          gcloud functions deploy transfer_restore --set-env-vars GOOGLE_APPLICATION_CREDENTIALS=service-account.json --runtime python312 --trigger-http --allow-unauthenticated --gen2
+          gcloud functions describe transfer_restore
+
+  prod-deployment-test:
+    name: prod-deployment-test
+    needs: [ prod-deployment ]
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: test prod /transfer_backup
+        run: |
+          response_file="$RUNNER_TEMP/prod_transfer_backup_response.json"
+          status_code=$(curl -sS -m 20 --retry 3 -o "$response_file" --write-out '%{http_code}' \
+            -X POST \
+            https://us-central1-${{ secrets.GCP_PROJECT_ID_PRODUCTION }}.cloudfunctions.net/transfer_backup \
+            -H "Content-Type:application/json" \
+            -d '{"code": "40000000d4"}')
+          python3 - "$status_code" "$response_file" <<'PY'
+          import json
+          import sys
+
+          status_code = int(sys.argv[1])
+          with open(sys.argv[2], encoding='utf-8') as response_file:
+              response = json.load(response_file)
+          if status_code != 400 or response.get('error') != 'JSON not valid':
+              raise SystemExit(f'unexpected transfer_backup response: {status_code} {response}')
+          PY
+
+      - name: test prod /transfer_restore
+        run: |
+          response_file="$RUNNER_TEMP/prod_transfer_restore_response.json"
+          status_code=$(curl -sS -m 20 --retry 3 -o "$response_file" --write-out '%{http_code}' \
+            -X POST \
+            https://us-central1-${{ secrets.GCP_PROJECT_ID_PRODUCTION }}.cloudfunctions.net/transfer_restore \
+            -H "Content-Type:application/json" \
+            -d '{"code": "0123456789"}')
+          python3 - "$status_code" "$response_file" <<'PY'
+          import json
+          import sys
+
+          status_code = int(sys.argv[1])
+          with open(sys.argv[2], encoding='utf-8') as response_file:
+              response = json.load(response_file)
+          if (
+              status_code != 400
+              or response.get('error') != 'JSON not valid'
+              or response.get('reason') != 'CRC fail'
+          ):
+              raise SystemExit(f'unexpected transfer_restore response: {status_code} {response}')
+          PY

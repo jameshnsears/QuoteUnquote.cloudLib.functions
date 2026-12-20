@@ -1,6 +1,6 @@
 # GCP Functions & (optional) Cloud Run
 
-[![codecov](https://codecov.io/gh/jameshnsears/QuoteUnquote.cloudLib.functions/branch/main/graph/badge.svg?token=jc55AxH2ry)](https://codecov.io/gh/jameshnsears/QuoteUnquote.cloudLib.functions) [![deploy-gcp](https://github.com/jameshnsears/QuoteUnquote.cloudLib.functions/actions/workflows/deploy-gcp.yml/badge.svg)](https://github.com/jameshnsears/QuoteUnquote.cloudLib.functions/actions/workflows/deploy-gcp.yml)
+[![codecov](https://codecov.io/gh/jameshnsears/QuoteUnquote.cloudLib.functions/branch/main/graph/badge.svg?token=jc55AxH2ry)](https://codecov.io/gh/jameshnsears/QuoteUnquote.cloudLib.functions) [![deploy-gcp-dev](https://github.com/jameshnsears/QuoteUnquote.cloudLib.functions/actions/workflows/deploy-gcp-dev.yml/badge.svg)](https://github.com/jameshnsears/QuoteUnquote.cloudLib.functions/actions/workflows/deploy-gcp-dev.yml) [![deploy-gcp-prod](https://github.com/jameshnsears/QuoteUnquote.cloudLib.functions/actions/workflows/deploy-gcp-prod.yml/badge.svg)](https://github.com/jameshnsears/QuoteUnquote.cloudLib.functions/actions/workflows/deploy-gcp-prod.yml)
 
 NOTE: overlap between:
 
@@ -104,7 +104,7 @@ curl -v -X POST \
 
 * visit GCP instance in config/dev-service-account.json
     * <https://console.cloud.google.com/home/dashboard>
-* see: deploy-gcp.yml
+* see: deploy-gcp-dev.yml (dev) and deploy-gcp-prod.yml (production)
 
 ```text
 cd src

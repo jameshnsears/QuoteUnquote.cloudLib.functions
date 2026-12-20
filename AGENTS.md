@@ -4,7 +4,7 @@ Standalone Python GCP backend for QuoteUnquote backup/restore. This directory is
 
 ## Layout and entrypoints
 
-- `src/main.py`: deployable Cloud Functions (`transfer_backup`, `transfer_restore`). Function names here must match the names in `.github/workflows/deploy-gcp.yml`.
+- `src/main.py`: deployable Cloud Functions (`transfer_backup`, `transfer_restore`). Function names here must match the names in `.github/workflows/deploy-gcp-dev.yml` and `.github/workflows/deploy-gcp-prod.yml`.
 - `src/index.py`: Flask app for local development/Cloud Run, used by all tests via `test/conftest.py` (`from index import app`). Add/change HTTP routes in both `main.py` and `index.py` as needed.
 - `src/endpoint/transfer.py`: request validation, Firestore calls, and response shapes.
 - `src/validation/`: `RequestValidation` (code CRC/retrieve schema) and `RequestValidationTransfer` (full backup schema).
@@ -29,12 +29,12 @@ Use the existing `.venv` (Python 3.14) or recreate it with `bin/mkvenv.sh`:
 ```
 
 - `pyproject.toml` sets `pythonpath = ["src", "test"]`, which is why tests import `index`, `cloud`, `validation`, and `transfer.payloads` without installation.
-- CI (`deploy-gcp.yml`) runs `flake8 src test` with `setup.cfg` rules (E501 ignored, `max-complexity = 6`), then `ruff check .` separately from `src` and `test` using default ruff rules. Run both to match CI.
+- CI (`deploy-gcp-dev.yml`) runs `flake8 src test` with `setup.cfg` rules (E501 ignored, `max-complexity = 6`), then `ruff check .` separately from `src` and `test` using default ruff rules. Run both to match CI.
 - CI unit tests run on Python 3.14.4 despite the deployed Cloud Functions runtime and dependency lock generation using Python 3.12.
 
 ## Dependencies, credentials, deployment
 
 - Runtime and test deps are fully pinned with hashes and installed with `--require-hashes`; never hand-edit `src/requirements.txt` or `requirements-test.txt`. Edit `src/requirements.in` / `requirements-test.in` and regenerate with pip-tools 7.7.0 on Python 3.12 as documented in `README.md`.
 - Service-account files are gitignored (`config/*.json`); `.gpg` files are intentional encrypted secrets. Do not commit decrypted credentials. Local Flask server needs `GOOGLE_APPLICATION_CREDENTIALS=config/dev-service-account.json`; run from `src/` (or with `PYTHONPATH=src`) so imports resolve.
-- Pushing to `main` auto-deploys to dev, runs a live dev smoke test (random code written to Firestore, then cleaned up), then deploys to production and runs a production smoke test. There is no separate release step.
+- `deploy-gcp-dev.yml` runs on every push (and on pull requests, where the deployment jobs are skipped): static analysis, unit tests, a dev deploy, and a live dev smoke test (random code written to Firestore, then cleaned up). A push to `main` additionally triggers `deploy-gcp-prod.yml` via `workflow_run` once the dev workflow succeeds, which deploys production and runs a production smoke test. `deploy-gcp-prod.yml` can also be dispatched manually. There is no separate release step.
 - `test_data/transfer_backup_request.json` is the local curl/smoke-test template; CI copies and rewrites its `code` in a temp file rather than editing the repo file.
