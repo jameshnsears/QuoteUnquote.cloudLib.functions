@@ -1,5 +1,5 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="index gcp prod" type="PythonConfigurationType" factoryName="Python" folderName="prod">
+  <configuration default="false" name="index gcp prod &lt;- CURL" type="PythonConfigurationType" factoryName="Python" folderName="prod">
     <module name="QuoteUnquote.cloudLib.functions" />
     <option name="ENV_FILES" value="" />
     <option name="INTERPRETER_OPTIONS" value="" />
