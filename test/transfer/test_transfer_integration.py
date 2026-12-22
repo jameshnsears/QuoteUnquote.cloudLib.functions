@@ -40,3 +40,26 @@ def test_backup_and_restore_round_trip(client):
     assert restore_response.json['transfer']["previous"] == json_request["previous"]
     assert restore_response.json['transfer']["favourite"] == json_request["favourite"]
     assert restore_response.status_code == 200
+
+
+@pytest.mark.integration
+def test_large_backup_and_restore_round_trip(client):
+    json_request = make_transfer_request(code="30000000e8")
+    json_request["favourite"] = [
+        {"digest": "bb4685f4", "navigation": 1}
+        for _ in range(30000)
+    ]
+    assert len(json.dumps(json_request, separators=(',', ':')).encode('utf-8')) > 1048576
+
+    backup_response = client.post('/transfer_backup', json=json_request)
+    assert backup_response.status_code == 200
+
+    restore_response = client.post('/transfer_restore', json={"code": json_request["code"]})
+    assert restore_response.is_json
+    transfer = restore_response.json['transfer']
+    assert restore_response.status_code == 200
+    assert transfer["code"] == json_request["code"]
+    assert transfer["settings"] == json_request["settings"]
+    assert transfer["current"] == json_request["current"]
+    assert transfer["previous"] == json_request["previous"]
+    assert transfer["favourite"] == json_request["favourite"]
