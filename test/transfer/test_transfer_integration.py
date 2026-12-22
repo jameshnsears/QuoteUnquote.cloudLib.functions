@@ -12,12 +12,12 @@ OUTPUT_DIR = Path(__file__).resolve().parents[2] / "test_output"
 def test_backup_and_restore_round_trip(client):
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     json_request = make_transfer_request()
-    (OUTPUT_DIR / "transfer_backup_request.json").write_text(
+    (OUTPUT_DIR / "request.json").write_text(
         json.dumps(json_request, indent=2)
     )
 
     backup_response = client.post('/transfer_backup', json=json_request)
-    (OUTPUT_DIR / "transfer_backup_response.txt").write_text(
+    (OUTPUT_DIR / "response.txt").write_text(
         f"status_code: {backup_response.status_code}\n"
         f"body: {backup_response.get_data(as_text=True)!r}\n"
     )
@@ -25,11 +25,11 @@ def test_backup_and_restore_round_trip(client):
     assert backup_response.status_code == 200
 
     restore_request = {"code": json_request["code"]}
-    (OUTPUT_DIR / "transfer_restore_request.json").write_text(
+    (OUTPUT_DIR / "request.json").write_text(
         json.dumps(restore_request, indent=2)
     )
     restore_response = client.post('/transfer_restore', json=restore_request)
-    (OUTPUT_DIR / "transfer_restore_response.json").write_text(
+    (OUTPUT_DIR / "response.json").write_text(
         json.dumps(restore_response.get_json(), indent=2)
     )
 
