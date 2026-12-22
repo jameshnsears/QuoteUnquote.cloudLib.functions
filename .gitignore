@@ -1,11 +1,28 @@
+# Local secrets and environment files
 /bin/envvars.sh
 /bin/tidy-up-github-actions.sh
-config/*.json
-.coverage
-coverage.xml
-local.properties
-*/**/misc.xml
-*/**/*.pyc
 /system_test_dev.sh
+/src/service-account.json
+config/*.json
+local.properties
+
+# Virtual environments
 /venv/
 /.venv/
+
+# Python artifacts and caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Test and coverage output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# IDE
+*/**/misc.xml
