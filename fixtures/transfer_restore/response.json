@@ -2,6 +2,7 @@
   "error": "",
   "reason": "",
   "transfer": {
+    "now": 1797766642.30009,
     "code": "200000005e",
     "current": [
       {
@@ -23,7 +24,6 @@
         "navigation": 2
       }
     ],
-    "now": 1797766642.30009,
     "previous": [
       {
         "content_type": 1,

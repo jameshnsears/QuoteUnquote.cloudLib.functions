@@ -55,6 +55,7 @@ def test_unable_to_send_backup_request(client, monkeypatch):
 
 def test_valid_restore_request(client, monkeypatch):
     json_request = make_transfer_request()
+    json_request["now"] = 1700000000.0
     monkeypatch.setattr(gcp_firestore, 'get_transfer', Mock(return_value=json_request))
 
     response = client.post('/transfer_restore', json={
@@ -62,6 +63,15 @@ def test_valid_restore_request(client, monkeypatch):
     })
 
     assert response.is_json
+    assert list(response.json['transfer']) == [
+        "now",
+        "code",
+        "current",
+        "favourite",
+        "previous",
+        "settings",
+    ]
+    assert response.json['transfer']["now"] == json_request["now"]
     assert response.json['transfer']["code"] == json_request["code"]
     assert response.json['transfer']["settings"] == json_request["settings"]
     assert response.json['transfer']["current"] == json_request["current"]
